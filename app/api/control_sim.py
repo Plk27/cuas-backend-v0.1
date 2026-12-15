@@ -1,0 +1,131 @@
+from fastapi import APIRouter, HTTPException, Query, Request, status
+
+from app.core.bands import MAX_SESSION_DURATION_SECONDS, SUPPORTED_BANDS
+from app.daemon.client import (
+    DaemonMalformedResponseError,
+    DaemonUnavailableError,
+)
+from app.schemas.control_sim import BandOption, ControlSimConfig
+from app.schemas.session import CreateSessionRequest, SessionRecord, SessionResponse
+from app.services.session_manager import SessionConflictError
+
+
+router = APIRouter(prefix="/api/v1/control-sim", tags=["control-simulation"])
+
+
+def session_response(request: Request, session: SessionRecord) -> SessionResponse:
+    manager = request.app.state.session_manager
+    return SessionResponse(
+        session_id=session.session_id,
+        band_ids=session.band_ids,
+        created_at=session.created_at,
+        started_at=session.started_at,
+        expires_at=session.expires_at,
+        status=session.status,
+        operating_mode=session.operating_mode,
+        remaining_seconds=manager.remaining_seconds(session),
+        completion=session.completion,
+    )
+
+
+@router.get("/config", response_model=ControlSimConfig)
+async def get_control_sim_config() -> ControlSimConfig:
+    return ControlSimConfig(
+        bands=[
+            BandOption(identifier=identifier, display_label=display_label)
+            for identifier, display_label in SUPPORTED_BANDS
+        ],
+        max_session_duration_seconds=MAX_SESSION_DURATION_SECONDS,
+    )
+
+
+@router.post(
+    "/sessions",
+    response_model=SessionResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_session(
+    payload: CreateSessionRequest,
+    request: Request,
+) -> SessionResponse:
+    manager = request.app.state.session_manager
+    try:
+        session = await manager.create_session(payload.band_ids)
+    except DaemonUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "daemon_unavailable",
+                "message": str(exc),
+            },
+        ) from exc
+    except DaemonMalformedResponseError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail={
+                "code": "malformed_daemon_response",
+                "message": str(exc),
+            },
+        ) from exc
+    except SessionConflictError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "active_session_exists",
+                "message": "A simulated session is already active",
+                "session_id": exc.session_id,
+            },
+        ) from exc
+    return session_response(request, session)
+
+
+@router.get("/sessions/{session_id}", response_model=SessionResponse)
+async def get_session(session_id: str, request: Request) -> SessionResponse:
+    manager = request.app.state.session_manager
+    session = await manager.get_session(session_id)
+    if session is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "session_not_found", "message": "Session was not found"},
+        )
+    return session_response(request, session)
+
+
+@router.post("/sessions/{session_id}/stop", response_model=SessionResponse)
+async def stop_session(session_id: str, request: Request) -> SessionResponse:
+    manager = request.app.state.session_manager
+    try:
+        session = await manager.stop_session(session_id)
+    except DaemonUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "daemon_unavailable",
+                "message": str(exc),
+            },
+        ) from exc
+    except DaemonMalformedResponseError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail={
+                "code": "malformed_daemon_response",
+                "message": str(exc),
+            },
+        ) from exc
+    if session is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "session_not_found", "message": "Session was not found"},
+        )
+    return session_response(request, session)
+
+
+@router.get("/history", response_model=list[SessionResponse])
+async def get_history(
+    request: Request,
+    limit: int = Query(default=100, ge=1, le=500),
+) -> list[SessionResponse]:
+    manager = request.app.state.session_manager
+    sessions = await manager.get_history(limit)
+    return [session_response(request, session) for session in sessions]
+

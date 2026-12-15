@@ -1,0 +1,27 @@
+# Virtual environment (ignores the entire .venv folder)
+.venv/
+venv/
+env/
+
+# Local environment secrets (keeps .env.example tracked, ignores real .env)
+.env
+.env.local
+
+# Local SQLite database files (prevents pushing cuas.db)
+*.db
+*.sqlite
+*.sqlite3
+
+# Python & Pytest caches (ignores .pytest_cache and __pycache__)
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+
+# IDE & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

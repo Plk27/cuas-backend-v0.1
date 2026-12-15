@@ -1,0 +1,16 @@
+[Unit]
+Description=CUAS C2 FastAPI Backend
+After=network.target
+
+[Service]
+Type=simple
+User=cuas
+Group=cuas
+WorkingDirectory=/opt/cuas/cuas-backend
+EnvironmentFile=/opt/cuas/cuas-backend/.env
+ExecStart=/opt/cuas/cuas-backend/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
