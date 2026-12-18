@@ -2,7 +2,7 @@
 
 ## 1. Environment & Base URL
 
-* **Raspberry Pi (Hardware Mode):** `http://<RASPBERRY_PI_IP>:8000`
+* **Raspberry Pi (Hardware Mode):** `http://10.0.0.181:8080`
 * **Local Development (Mock Mode):** `http://127.0.0.1:8000`
 * **API Prefix:** `/api/v1`
 * **Interactive Swagger Docs:** `http://127.0.0.1:8000/docs`
