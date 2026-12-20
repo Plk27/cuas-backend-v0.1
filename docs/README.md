@@ -1,6 +1,9 @@
 # CUAS C2 Backend
 
+FOR SETTING UP THE API-> GO TO docs/api_handoff.md
+
 FastAPI backend for the initial simulated CUAS jamming-control integration.
+
 
 ## Milestone 1
 
