@@ -135,6 +135,17 @@ class SessionManager:
         session_id = str(uuid.uuid4())
         request_id = str(uuid.uuid4())
 
+        async with self._sessions() as db:
+            result = await db.execute(
+                select(SessionRecordModel).where(
+                    SessionRecordModel.status.in_(["RUNNING", "STARTING"])
+                )
+            )
+            active_records = list(result.scalars().all())
+            for active in active_records:
+                await self._expire_if_due(db, active)
+            await db.commit()
+
         if self._daemon is not None:
             ack = await self._daemon.start_session(
                 request_id,
@@ -272,6 +283,16 @@ class SessionManager:
             model.status in {"RUNNING", "STARTING"}
             and self._now() >= as_aware(model.expires_at)
         ):
+            if self._daemon is not None:
+                ack = await self._daemon.stop_session(
+                    str(uuid.uuid4()),
+                    model.session_id,
+                )
+                if not ack.acknowledged:
+                    raise DaemonUnavailableError(
+                        ack.message or "Daemon rejected session stop"
+                    )
+
             old_status = model.status
             model.status = SessionStatus.COMPLETED.value
             model.completion = "maximum_session_duration_reached"
@@ -309,7 +330,17 @@ class SessionManager:
                     )
                     records = list(result.scalars().all())
                     for record in records:
-                        await self._expire_if_due(db, record)
+                        try:
+                            await self._expire_if_due(db, record)
+                        except (DaemonUnavailableError, DaemonMalformedResponseError) as exc:
+                            logger.warning(
+                                "session_expiry_stop_failed",
+                                extra={
+                                    "event": "session_expiry_stop_failed",
+                                    "session_id": record.session_id,
+                                    "error": str(exc),
+                                },
+                            )
                     await db.commit()
 
         self._timer_task = asyncio.create_task(sweep_expired_sessions())

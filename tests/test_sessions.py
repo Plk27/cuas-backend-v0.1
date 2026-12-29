@@ -133,3 +133,76 @@ def test_expiry_uses_injected_deadline(tmp_path):
     assert refreshed is not None
     assert refreshed.status == SessionStatus.COMPLETED
     assert refreshed.completion == "maximum_session_duration_reached"
+
+
+def test_expiry_sends_daemon_stop_before_completion(tmp_path):
+    import asyncio
+
+    from app.database.database import create_database_engine
+    from app.database.models import Base
+    from app.daemon.client import DaemonClient, DaemonResponse
+    from app.services.session_manager import SessionManager
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    class RecordingDaemon(DaemonClient):
+        def __init__(self):
+            self.stop_calls = []
+
+        async def start_session(
+            self,
+            request_id: str,
+            session_id: str,
+            band_ids: list[str],
+        ) -> DaemonResponse:
+            return DaemonResponse(
+                request_id=request_id,
+                acknowledged=True,
+                session_id=session_id,
+                state="RUNNING",
+            )
+
+        async def stop_session(
+            self,
+            request_id: str,
+            session_id: str,
+        ) -> DaemonResponse:
+            self.stop_calls.append(session_id)
+            return DaemonResponse(
+                request_id=request_id,
+                acknowledged=True,
+                session_id=session_id,
+                state="COMPLETED",
+            )
+
+        async def check_available(self) -> bool:
+            return True
+
+    async def exercise():
+        now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        database_url = "sqlite:///" + str(tmp_path / "stop-on-expiry.db").replace("\\", "/")
+        engine = create_database_engine(database_url)
+        async with engine.begin() as connection:
+            await connection.run_sync(Base.metadata.create_all)
+        maker = async_sessionmaker(engine, expire_on_commit=False)
+        daemon = RecordingDaemon()
+        manager = SessionManager(
+            engine=engine,
+            session_maker=maker,
+            now_provider=lambda: now,
+            daemon=daemon,
+        )
+        session = await manager.create_session(["band_420_450"])
+        now = now + timedelta(seconds=31)
+        manager._now = lambda: now
+        await manager.start_timer()
+        await asyncio.sleep(0.4)
+        await manager.stop_timer()
+        refreshed = await manager.get_session(session.session_id)
+        await engine.dispose()
+        return refreshed, daemon.stop_calls
+
+    refreshed, stop_calls = asyncio.run(exercise())
+    assert refreshed is not None
+    assert refreshed.status == SessionStatus.COMPLETED
+    assert refreshed.completion == "maximum_session_duration_reached"
+    assert stop_calls == [refreshed.session_id]

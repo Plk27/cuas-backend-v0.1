@@ -82,7 +82,24 @@ async def create_session(
 @router.get("/sessions/{session_id}", response_model=SessionResponse)
 async def get_session(session_id: str, request: Request) -> SessionResponse:
     manager = request.app.state.session_manager
-    session = await manager.get_session(session_id)
+    try:
+        session = await manager.get_session(session_id)
+    except DaemonUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "daemon_unavailable",
+                "message": str(exc),
+            },
+        ) from exc
+    except DaemonMalformedResponseError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail={
+                "code": "malformed_daemon_response",
+                "message": str(exc),
+            },
+        ) from exc
     if session is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -126,6 +143,23 @@ async def get_history(
     limit: int = Query(default=100, ge=1, le=500),
 ) -> list[SessionResponse]:
     manager = request.app.state.session_manager
-    sessions = await manager.get_history(limit)
+    try:
+        sessions = await manager.get_history(limit)
+    except DaemonUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "daemon_unavailable",
+                "message": str(exc),
+            },
+        ) from exc
+    except DaemonMalformedResponseError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail={
+                "code": "malformed_daemon_response",
+                "message": str(exc),
+            },
+        ) from exc
     return [session_response(request, session) for session in sessions]
 
