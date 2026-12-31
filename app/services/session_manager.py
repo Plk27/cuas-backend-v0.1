@@ -232,6 +232,25 @@ class SessionManager:
             await db.commit()
             return [self._from_model(record) for record in records]
 
+    async def display_id_map(self) -> dict[str, str]:
+        async with self._sessions() as db:
+            result = await db.execute(
+                select(SessionRecordModel.session_id)
+                .order_by(
+                    SessionRecordModel.created_at.asc(),
+                    SessionRecordModel.session_id.asc(),
+                )
+            )
+            session_ids = list(result.scalars().all())
+        return {
+            session_id: f"S{index}"
+            for index, session_id in enumerate(session_ids, start=1)
+        }
+
+    async def display_id_for(self, session_id: str) -> str:
+        display_ids = await self.display_id_map()
+        return display_ids.get(session_id, "S?")
+
     async def stop_session(self, session_id: str):
         async with self._sessions() as db:
             model = await db.get(SessionRecordModel, session_id)

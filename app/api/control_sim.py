@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+
 from fastapi import APIRouter, HTTPException, Query, Request, status
 
 from app.core.bands import MAX_SESSION_DURATION_SECONDS, SUPPORTED_BANDS
@@ -16,16 +18,31 @@ from app.services.session_manager import SessionConflictError
 
 
 router = APIRouter(prefix="/api/v1/control-sim", tags=["control-simulation"])
+IST = timezone(timedelta(hours=5, minutes=30))
 
 
-def session_response(request: Request, session: SessionRecord) -> SessionResponse:
+def to_ist(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(IST)
+
+
+def session_response(
+    request: Request,
+    session: SessionRecord,
+    display_id: str,
+) -> SessionResponse:
     manager = request.app.state.session_manager
     return SessionResponse(
         session_id=session.session_id,
+        display_id=display_id,
         band_ids=session.band_ids,
         created_at=session.created_at,
+        created_at_ist=to_ist(session.created_at),
         started_at=session.started_at,
+        started_at_ist=to_ist(session.started_at),
         expires_at=session.expires_at,
+        expires_at_ist=to_ist(session.expires_at),
         status=session.status,
         operating_mode=session.operating_mode,
         remaining_seconds=manager.remaining_seconds(session),
@@ -34,9 +51,10 @@ def session_response(request: Request, session: SessionRecord) -> SessionRespons
 
 
 def history_event_response(
-    request: Request, session: SessionRecord
+    request: Request,
+    session: SessionRecord,
+    display_id: str,
 ) -> HistoryEventResponse:
-    session_data = session_response(request, session)
     operating_mode = session.operating_mode.upper()
     status = session.status.value
     is_simulated = operating_mode == "SIMULATION"
@@ -55,21 +73,18 @@ def history_event_response(
     source = "SIMULATED" if is_simulated else operating_mode
     severity = "WARNING" if status in {"FAILED", "INTERRUPTED"} else "INFO"
     status_label = "WARNING" if severity == "WARNING" else source
-    frequency_data = [
-        {
-            "band_id": identifier,
-            "display_label": display_label,
-        }
-        for identifier, display_label in SUPPORTED_BANDS
-        if identifier in session.band_ids
-    ]
     return HistoryEventResponse(
-        **session_data.model_dump(),
-        timestamp=session.created_at,
+        session_id=session.session_id,
+        display_id=display_id,
+        band_ids=session.band_ids,
+        status=session.status,
+        operating_mode=session.operating_mode,
+        completion=session.completion,
+        timestamp_ist=to_ist(session.created_at),
         event_type="JAMMING_SESSION",
         title=title,
         description=(
-            f"Jamming session {session.session_id} "
+            f"Jamming session {display_id} "
             f"{status_suffix.lower()} for bands "
             f"{', '.join(session.band_ids)}"
         ),
@@ -77,8 +92,6 @@ def history_event_response(
         severity=severity,
         status_label=status_label,
         icon="JAMMING" if status in {"RUNNING", "STARTING"} else "WARNING",
-        detection_data=None,
-        frequency_data=frequency_data,
     )
 
 
@@ -130,7 +143,8 @@ async def create_session(
                 "session_id": exc.session_id,
             },
         ) from exc
-    return session_response(request, session)
+    display_id = await manager.display_id_for(session.session_id)
+    return session_response(request, session, display_id)
 
 
 @router.get("/sessions/{session_id}", response_model=SessionResponse)
@@ -159,7 +173,8 @@ async def get_session(session_id: str, request: Request) -> SessionResponse:
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "session_not_found", "message": "Session was not found"},
         )
-    return session_response(request, session)
+    display_id = await manager.display_id_for(session.session_id)
+    return session_response(request, session, display_id)
 
 
 @router.post("/sessions/{session_id}/stop", response_model=SessionResponse)
@@ -188,7 +203,8 @@ async def stop_session(session_id: str, request: Request) -> SessionResponse:
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "session_not_found", "message": "Session was not found"},
         )
-    return session_response(request, session)
+    display_id = await manager.display_id_for(session.session_id)
+    return session_response(request, session, display_id)
 
 
 @router.get("/history", response_model=list[HistoryEventResponse])
@@ -215,5 +231,13 @@ async def get_history(
                 "message": str(exc),
             },
         ) from exc
-    return [history_event_response(request, session) for session in sessions]
+    display_ids = await manager.display_id_map()
+    return [
+        history_event_response(
+            request,
+            session,
+            display_ids.get(session.session_id, "S?"),
+        )
+        for session in sessions
+    ]
 

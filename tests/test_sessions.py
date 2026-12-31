@@ -16,6 +16,8 @@ def test_session_creation_status_and_stop():
         body = created.json()
         assert body["status"] == "RUNNING"
         assert body["operating_mode"] == "SIMULATION"
+        assert body["display_id"].startswith("S")
+        assert body["created_at_ist"].endswith("+05:30")
         assert 0 < body["remaining_seconds"] <= 30
 
         session_id = body["session_id"]
@@ -80,13 +82,18 @@ def test_session_persists_in_history():
         event for event in history.json() if event["session_id"] == session_id
     )
     assert matching_event["event_type"] == "JAMMING_SESSION"
+    assert matching_event["display_id"].startswith("S")
+    assert matching_event["timestamp_ist"].endswith("+05:30")
+    assert "timestamp" not in matching_event
+    assert "created_at" not in matching_event
+    assert "started_at" not in matching_event
+    assert "expires_at" not in matching_event
+    assert "remaining_seconds" not in matching_event
+    assert "frequency_data" not in matching_event
+    assert "detection_data" not in matching_event
     assert matching_event["title"] == "SIMULATED_JAMMING_ACTIVE"
     assert matching_event["source"] == "SIMULATED"
     assert matching_event["status_label"] == "SIMULATED"
-    assert matching_event["detection_data"] is None
-    assert matching_event["frequency_data"] == [
-        {"band_id": "band_420_450", "display_label": "420-450 MHz"}
-    ]
 
 
 def test_restart_marks_active_session_interrupted():

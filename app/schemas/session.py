@@ -36,18 +36,28 @@ class SessionRecord:
 
 class SessionResponse(BaseModel):
     session_id: str
+    display_id: str
     band_ids: list[str]
     created_at: datetime
+    created_at_ist: datetime
     started_at: datetime
+    started_at_ist: datetime
     expires_at: datetime
+    expires_at_ist: datetime
     status: SessionStatus
     operating_mode: str
     remaining_seconds: int
     completion: Optional[str] = None
 
 
-class HistoryEventResponse(SessionResponse):
-    timestamp: datetime
+class HistoryEventResponse(BaseModel):
+    session_id: str
+    display_id: str
+    band_ids: list[str]
+    status: SessionStatus
+    operating_mode: str
+    completion: Optional[str] = None
+    timestamp_ist: datetime
     event_type: str
     title: str
     description: str
@@ -55,6 +65,4 @@ class HistoryEventResponse(SessionResponse):
     severity: str
     status_label: str
     icon: str
-    detection_data: Optional[dict] = None
-    frequency_data: list[dict]
 
