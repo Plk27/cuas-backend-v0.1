@@ -6,7 +6,12 @@ from app.daemon.client import (
     DaemonUnavailableError,
 )
 from app.schemas.control_sim import BandOption, ControlSimConfig
-from app.schemas.session import CreateSessionRequest, SessionRecord, SessionResponse
+from app.schemas.session import (
+    CreateSessionRequest,
+    HistoryEventResponse,
+    SessionRecord,
+    SessionResponse,
+)
 from app.services.session_manager import SessionConflictError
 
 
@@ -25,6 +30,55 @@ def session_response(request: Request, session: SessionRecord) -> SessionRespons
         operating_mode=session.operating_mode,
         remaining_seconds=manager.remaining_seconds(session),
         completion=session.completion,
+    )
+
+
+def history_event_response(
+    request: Request, session: SessionRecord
+) -> HistoryEventResponse:
+    session_data = session_response(request, session)
+    operating_mode = session.operating_mode.upper()
+    status = session.status.value
+    is_simulated = operating_mode == "SIMULATION"
+    status_suffix = {
+        "RUNNING": "ACTIVE",
+        "STARTING": "ACTIVE",
+        "STOPPING": "STOPPING",
+        "COMPLETED": "COMPLETED",
+        "FAILED": "FAILED",
+        "INTERRUPTED": "INTERRUPTED",
+        "IDLE": "IDLE",
+    }.get(status, status)
+    title = (
+        f"{'SIMULATED_' if is_simulated else ''}JAMMING_{status_suffix}"
+    )
+    source = "SIMULATED" if is_simulated else operating_mode
+    severity = "WARNING" if status in {"FAILED", "INTERRUPTED"} else "INFO"
+    status_label = "WARNING" if severity == "WARNING" else source
+    frequency_data = [
+        {
+            "band_id": identifier,
+            "display_label": display_label,
+        }
+        for identifier, display_label in SUPPORTED_BANDS
+        if identifier in session.band_ids
+    ]
+    return HistoryEventResponse(
+        **session_data.model_dump(),
+        timestamp=session.created_at,
+        event_type="JAMMING_SESSION",
+        title=title,
+        description=(
+            f"Jamming session {session.session_id} "
+            f"{status_suffix.lower()} for bands "
+            f"{', '.join(session.band_ids)}"
+        ),
+        source=source,
+        severity=severity,
+        status_label=status_label,
+        icon="JAMMING" if status in {"RUNNING", "STARTING"} else "WARNING",
+        detection_data=None,
+        frequency_data=frequency_data,
     )
 
 
@@ -137,11 +191,11 @@ async def stop_session(session_id: str, request: Request) -> SessionResponse:
     return session_response(request, session)
 
 
-@router.get("/history", response_model=list[SessionResponse])
+@router.get("/history", response_model=list[HistoryEventResponse])
 async def get_history(
     request: Request,
     limit: int = Query(default=100, ge=1, le=500),
-) -> list[SessionResponse]:
+) -> list[HistoryEventResponse]:
     manager = request.app.state.session_manager
     try:
         sessions = await manager.get_history(limit)
@@ -161,5 +215,5 @@ async def get_history(
                 "message": str(exc),
             },
         ) from exc
-    return [session_response(request, session) for session in sessions]
+    return [history_event_response(request, session) for session in sessions]
 

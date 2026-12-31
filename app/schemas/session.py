@@ -45,3 +45,16 @@ class SessionResponse(BaseModel):
     remaining_seconds: int
     completion: Optional[str] = None
 
+
+class HistoryEventResponse(SessionResponse):
+    timestamp: datetime
+    event_type: str
+    title: str
+    description: str
+    source: str
+    severity: str
+    status_label: str
+    icon: str
+    detection_data: Optional[dict] = None
+    frequency_data: list[dict]
+

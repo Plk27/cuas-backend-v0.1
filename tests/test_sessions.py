@@ -76,7 +76,17 @@ def test_session_persists_in_history():
         history = client.get("/api/v1/control-sim/history")
 
     assert history.status_code == 200
-    assert any(session["session_id"] == session_id for session in history.json())
+    matching_event = next(
+        event for event in history.json() if event["session_id"] == session_id
+    )
+    assert matching_event["event_type"] == "JAMMING_SESSION"
+    assert matching_event["title"] == "SIMULATED_JAMMING_ACTIVE"
+    assert matching_event["source"] == "SIMULATED"
+    assert matching_event["status_label"] == "SIMULATED"
+    assert matching_event["detection_data"] is None
+    assert matching_event["frequency_data"] == [
+        {"band_id": "band_420_450", "display_label": "420-450 MHz"}
+    ]
 
 
 def test_restart_marks_active_session_interrupted():

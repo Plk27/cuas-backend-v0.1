@@ -31,7 +31,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 
 4. **Countdown & Polling:** Drive the UI countdown timer from `remaining_seconds` (or `expires_at` in UTC). Poll `GET /api/v1/control-sim/sessions/{session_id}` periodically (e.g., every 1–2 seconds) to sync server state and detect automatic expiration (`COMPLETED`).
 5. **Manual Stop:** Call `POST /api/v1/control-sim/sessions/{session_id}/stop` to halt an active transmission early.
-6. **Audit Log:** Call `GET /api/v1/control-sim/history` to display past sessions.
+6. **Event Log:** Call `GET /api/v1/control-sim/history` to display past jamming sessions. Each row keeps the existing session fields and adds Event Log fields (`timestamp`, `event_type`, `title`, `description`, `source`, `severity`, `status_label`, `icon`, `detection_data`, and `frequency_data`).
 
 ---
 
@@ -138,8 +138,9 @@ Returned by `POST /sessions`, `GET /sessions/{id}`, `POST /sessions/{id}/stop`, 
 ### 4.6 Get Session History
 
 * **Request:** `GET /api/v1/control-sim/history?limit=100`
+* **Response:** A list of Event Log rows. `detection_data` is `null` until live detection data is available. `frequency_data` contains the selected band identifier and display range.
 * **Query Params:** `limit` (optional, integer `1`–`500`, default `100`)
-* **Success Response:** `200 OK` → `List<SessionResponse>` ordered newest first (`created_at DESC`).
+* **Success Response:** `200 OK` → `List<HistoryEventResponse>` ordered newest first (`created_at DESC`).
 
 ---
 
